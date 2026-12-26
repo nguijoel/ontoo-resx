@@ -108,7 +108,7 @@ async function main(){
  if(mode==='storage-metadata'){
   need(ID.test(process.env.VALIDATION_ARTIFACT_ID||'')&&typeof process.env.GH_TOKEN==='string'&&process.env.GH_TOKEN.length>0);
   const response=await fetch('https://api.github.com/repos/'+REPOSITORY+'/actions/artifacts/'+process.env.VALIDATION_ARTIFACT_ID+'/zip',{headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json'},redirect:'manual',signal:AbortSignal.timeout(20000)});
-  try{need(response.status===302);const metadata=storageMetadata(response.headers.get('location'));fs.writeFileSync(path.join(process.env.RUNNER_TEMP,'resx-artifact-storage-metadata.json'),JSON.stringify(metadata),{flag:'wx',mode:0o600});console.log(JSON.stringify(metadata));}finally{if(response.body)await response.body.cancel();}return;
+  try{if(response.status!==302)throw Error('STORAGE_METADATA_HTTP_'+response.status);const metadata=storageMetadata(response.headers.get('location'));fs.writeFileSync(path.join(process.env.RUNNER_TEMP,'resx-artifact-storage-metadata.json'),JSON.stringify(metadata),{flag:'wx',mode:0o600});console.log(JSON.stringify(metadata));}finally{if(response.body)await response.body.cancel();}return;
  }
  const current=identity(process.env.SOURCE_SHA);
  if(mode==='discover'){
@@ -143,5 +143,5 @@ async function main(){
  }
  throw Error('RESX_VALIDATION_REUSE_REJECTED');
 }
-if(require.main===module)main().catch(()=>{console.error('RESX_VALIDATION_REUSE_REJECTED');process.exitCode=1;});
+if(require.main===module)main().catch(error=>{console.error(/^(?:STORAGE_METADATA_HTTP_[0-9]{3}|EXPLICIT_VALIDATION_REQUIRED_NO_AUTOMATIC_TRIGGER)$/.test(error.message)?error.message:'RESX_VALIDATION_REUSE_REJECTED');process.exitCode=1;});
 module.exports={identity,automaticValidation,validateReceipt,qualifyArtifact,discover,checkFiles,releaseProvenance,requiredResult,storageMetadata,hash,MANDATORY_JOBS};

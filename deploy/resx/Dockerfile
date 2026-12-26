@@ -4,7 +4,7 @@ FROM docker.io/library/node@sha256:47725aca53d3295ec2d3be8f62726599b3033cc262edc
 USER 0
 WORKDIR /opt/resx
 RUN node -e "if(process.versions.node.split('.')[0]!=='22')process.exit(1)"
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ nasm ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare yarn@1.22.22 --activate
 COPY package.json yarn.lock ./

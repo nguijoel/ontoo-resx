@@ -7,6 +7,10 @@ on:
     branches: [dev, staging]
   workflow_dispatch:
     inputs:
+      qualify_storage:
+        description: Explicit optional storage-transport qualification after original validation succeeds
+        type: boolean
+        default: false
       validate:
         description: Explicitly validate this exact revision when no reusable evidence exists
         type: boolean
@@ -108,6 +112,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.5'
+      - name: Install the required native build prerequisite
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
       - name: Install exact lock
         run: |
           corepack enable
@@ -213,17 +219,7 @@ jobs:
           path: ${{ runner.temp }}/resx-validation/
           retention-days: 3
           if-no-files-found: error
-      - name: Record safe storage-host metadata for native admission qualification
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VALIDATION_ARTIFACT_ID: ${{ steps.bundle.outputs.artifact-id }}
-        run: node bin/resx-validation-reuse.cjs storage-metadata
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: resx-storage-metadata-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/resx-artifact-storage-metadata.json
-          retention-days: 3
-          if-no-files-found: error
+
   reused:
     name: RESX exact-content validation reuse
     needs: source
@@ -258,6 +254,24 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           VALIDATION_DIRECTORY: ${{ runner.temp }}/resx-validation
         run: node bin/resx-validation-reuse.cjs verify
+      - name: Explicit storage-transport qualification (separate from validation)
+        id: storage
+        if: inputs.qualify_storage == true
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VALIDATION_ARTIFACT_ID: ${{ needs.source.outputs.artifact_id }}
+        run: node bin/resx-validation-reuse.cjs storage-metadata
+      - name: Retain successful sanitized transport qualification only
+        if: inputs.qualify_storage == true && steps.storage.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resx-storage-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/resx-artifact-storage-metadata.json
+          retention-days: 3
+          if-no-files-found: error
+
   required:
     name: RESX CI
     if: always()

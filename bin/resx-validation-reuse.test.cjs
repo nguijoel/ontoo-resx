@@ -95,3 +95,10 @@ test('native storage qualification exports only host/path shape and query key na
  assert.equal(m.hostname,'productionresultssa7.blob.core.windows.net');assert.equal(m.pathPrefix,'/actions-results/');assert.equal(m.expiryFormat,'ISO8601');assert.deepEqual(m.queryKeys,['se','sig']);
  const encoded=JSON.stringify(m);for(const privateText of ['synthetic-private-signature','opaque/artifact.zip','2026-12-27'])assert.ok(!encoded.includes(privateText));assert.equal(m.containsUrl,false);
 });
+test('operational storage qualification is opt-in and cannot fail original image validation',()=>{
+ const ci=fs.readFileSync(path.join(__dirname,'../.github/workflows/resx-ci.yml'),'utf8'),image=ci.split('\n  image:\n')[1].split('\n  reused:\n')[0],reused=ci.split('\n  reused:\n')[1].split('\n  required:\n')[0];
+ assert.ok(!image.includes('storage-metadata'));assert.match(reused,/if: inputs\.qualify_storage == true/);assert.match(reused,/continue-on-error: true/);assert.match(reused,/steps\.storage\.outcome == 'success'/);
+ assert.match(ci,/qualify_storage:[\s\S]*?default: false/);assert.match(ci,/sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm/);
+ const docker=fs.readFileSync(path.join(__dirname,'../deploy/resx/Dockerfile'),'utf8');assert.match(docker.split(/\nFROM /)[1],/python3 make g\+\+ nasm ca-certificates/);
+ assert.ok(!docker.split(/\nFROM /).slice(2).join('\nFROM ').includes('apt-get install -y --no-install-recommends python3 make g++ nasm'));
+});
