@@ -3,6 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),cp=require('node:child_process');
 const REPOSITORY='nguijoel/ontoo-resx',REPOSITORY_ID=795522855,WORKFLOW='.github/workflows/resx-ci.yml';
 const SHA=/^[a-f0-9]{40}$/,HEX=/^[a-f0-9]{64}$/,ID=/^[1-9][0-9]{0,19}$/;
+const MAX_IMAGE_BYTES=512*1024*1024;
 function need(v){if(!v)throw Error('RESX_VALIDATION_REUSE_REJECTED');}
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const git=(...args)=>cp.execFileSync('git',args,{encoding:'utf8',maxBuffer:2*1024*1024}).trim();
@@ -34,7 +35,7 @@ function validateReceipt(r,current){
 }
 const MANDATORY_JOBS=['RESX source controls','RESX application tests and build','RESX Linux image qualification','RESX CI'];
 function qualifyArtifact(a,run,commit,current,jobs){
- need(a&&ID.test(String(a.id))&&a.expired===false&&a.name==='resx-validated-'+current.inputKey&&a.size_in_bytes>0&&a.size_in_bytes<=1536*1024*1024);
+ need(a&&ID.test(String(a.id))&&a.expired===false&&a.name==='resx-validated-'+current.inputKey&&a.size_in_bytes>0&&a.size_in_bytes<=MAX_IMAGE_BYTES);
  need(/^sha256:[a-f0-9]{64}$/.test(a.digest||'')&&a.workflow_run?.id===run.id&&a.workflow_run?.head_sha===run.head_sha);
  need(run.repository?.id===REPOSITORY_ID&&run.head_repository?.id===REPOSITORY_ID&&run.path===WORKFLOW);
  need(run.status==='completed'&&run.conclusion==='success'&&Number.isSafeInteger(run.run_attempt)&&run.run_attempt>0);
@@ -76,7 +77,7 @@ function checkFiles(directory,current,selection){
  const receiptRaw=fs.readFileSync(path.join(directory,'validation.json'));need(receiptRaw.length<16384);
  const receipt=validateReceipt(JSON.parse(receiptRaw),current);
  need(receipt.sourceSha===selection.sourceSha&&receipt.runId===selection.runId&&receipt.runAttempt===selection.runAttempt);
- const imagePath=path.join(directory,'resx-image.tar'),size=fs.statSync(imagePath).size;need(size>0&&size<=1536*1024*1024);
+ const imagePath=path.join(directory,'resx-image.tar'),size=fs.statSync(imagePath).size;need(size>0&&size<=MAX_IMAGE_BYTES);
  // Streaming SHA avoids loading an entire image into the JS heap.
  const digest=crypto.createHash('sha256'),fd=fs.openSync(imagePath,'r');try{const b=Buffer.alloc(1024*1024);let n;while((n=fs.readSync(fd,b,0,b.length,null))>0)digest.update(b.subarray(0,n));}finally{fs.closeSync(fd);}
  need(digest.digest('hex')===receipt.archiveSha256);
@@ -112,6 +113,7 @@ async function main(){
   need(process.env.APPLICATION_RESULT==='success'&&process.env.SOURCE_RESULT==='success');
   const dir=process.env.VALIDATION_DIRECTORY;need(path.isAbsolute(dir));fs.mkdirSync(dir,{recursive:true});
   const archive=path.join(dir,'resx-image.tar'),data=JSON.parse(fs.readFileSync(process.env.CONTEXT_RECEIPT));
+  need(data.sourceSha===current.sourceSha&&HEX.test(data.contextSha256)&&fs.statSync(archive).size>0&&fs.statSync(archive).size<=MAX_IMAGE_BYTES);
   const archiveHash=crypto.createHash('sha256'),stream=fs.createReadStream(archive);for await(const b of stream)archiveHash.update(b);
   const r={schemaVersion:1,repository:REPOSITORY,repositoryId:REPOSITORY_ID,...current,platform:'linux/amd64',nodeVersion:'22.23.5',runtimeConfigurationIncluded:false,runId:process.env.GITHUB_RUN_ID,runAttempt:Number(process.env.GITHUB_RUN_ATTEMPT),imageId:fs.readFileSync(process.env.IMAGE_ID_FILE,'utf8').trim(),archiveSha256:archiveHash.digest('hex'),databaseClosureSha256:data.databaseClosure?.sha256,applicationResult:'success',imageResult:'success'};
   validateReceipt(r,current);fs.writeFileSync(path.join(dir,'validation.json'),JSON.stringify(r),{flag:'wx'});emit({input_key:current.inputKey});return;
