@@ -1,9 +1,10 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, SimpleChanges, Output } from '@angular/core';
 import { Navigate } from '@ngxs/router-plugin';
 import { Store } from '@ngxs/store';
 import * as _ from 'lodash';
 import { errorToMessage } from '../../../shared/util/api-error';
 import { ImportFormat, ImportResult, IMPORT_FORMATS } from '../../models/import';
+import { allowedLocales, detectFilenameLocale } from '../../models/locale-settings';
 import { Locale } from '../../models/locale';
 import { Project } from '../../models/project';
 import { ImportService } from '../../services/import.service';
@@ -14,7 +15,21 @@ import { RefreshProjectStats } from '../../stores/projects.state';
   templateUrl: './import-locale.component.html',
   styleUrls: ['./import-locale.component.css'],
 })
-export class ImportLocaleComponent {
+export class ImportLocaleComponent implements OnChanges {
+  ngOnChanges(changes: SimpleChanges) {
+    if (changes.project && (!this.selectedFormat || changes.project.previousValue?.id !== this.project?.id)) {
+      this.selectedFormat = IMPORT_FORMATS.find(format => format.code === this.project?.defaultImportFormat);
+    }
+    if (this.selectedLocale && !allowedLocales([this.selectedLocale], this.project?.supportedLocales).length) this.selectedLocale = undefined;
+    if (changes.knownLocales && !this.selectedLocale) this.detectLocale();
+  }
+
+  detectLocale() {
+    if (this.files.length !== 1) return;
+    const match = detectFilenameLocale(this.files[0].name, allowedLocales(this.knownLocales, this.project?.supportedLocales));
+    if (match) this.selectedLocale = match;
+  }
+
   @Input()
   project: Project;
 
@@ -50,6 +65,7 @@ export class ImportLocaleComponent {
   }
 
   async import() {
+    if (!this.canImport()) return;
     this.loading = true;
     try {
       const result = await this.importService.import(this.project.id, this.selectedLocale, this.selectedFormat, this.files[0]).toPromise();
@@ -69,12 +85,18 @@ export class ImportLocaleComponent {
     this.loading = false;
     this.isHovering = false;
     this.errorMessage = undefined;
-    this.selectedFormat = undefined;
+    this.selectedFormat = IMPORT_FORMATS.find(format => format.code === this.project?.defaultImportFormat);
     this.selectedLocale = undefined;
   }
 
   canImport() {
-    return !this.loading && this.hasExactlyOneFile() && this.selectedFormat && this.selectedLocale;
+    return (
+      !this.loading &&
+      this.hasExactlyOneFile() &&
+      this.selectedFormat &&
+      this.selectedLocale &&
+      allowedLocales([this.selectedLocale], this.project?.supportedLocales).length > 0
+    );
   }
 
   onSelectLocale(locale: Locale) {
@@ -96,13 +118,19 @@ export class ImportLocaleComponent {
     }
     this.files = list;
     this.guessAndSelectFormat();
+    this.detectLocale();
   }
 
   guessAndSelectFormat() {
+    const configured = IMPORT_FORMATS.find(format => format.code === this.project?.defaultImportFormat);
+    if (configured) {
+      this.selectedFormat = configured;
+      return;
+    }
     const filenames = this.files.map(v => v.name);
     const extensions = filenames.map(filename => {
       const matches = filename.match(/.*\.([a-zA-Z0-9]*)$/);
-      if (matches.length <= 1) {
+      if (!matches || matches.length <= 1) {
         return undefined;
       }
       const extension = matches[1];
@@ -122,6 +150,7 @@ export class ImportLocaleComponent {
   removeFile(file: File) {
     this.files = this.files.filter(f => f !== file);
     this.guessAndSelectFormat();
+    this.detectLocale();
   }
 
   setHover(event: boolean) {

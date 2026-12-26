@@ -1,6 +1,10 @@
-import { Component, EventEmitter, Input, OnChanges, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output } from '@angular/core';
 import { BehaviorSubject, merge, Observable, Subject } from 'rxjs';
 import { debounceTime, distinctUntilChanged, map } from 'rxjs/operators';
+import { Store } from '@ngxs/store';
+import { Subscription } from 'rxjs';
+import { ProjectsState } from '../../../projects/stores/projects.state';
+import { allowedLocales } from '../../../projects/models/locale-settings';
 import { Locale } from '../../../projects/models/locale';
 
 @Component({
@@ -8,7 +12,22 @@ import { Locale } from '../../../projects/models/locale';
   templateUrl: './select-locale.component.html',
   styleUrls: ['./select-locale.component.css'],
 })
-export class SelectLocaleComponent implements OnChanges {
+export class SelectLocaleComponent implements OnChanges, OnDestroy {
+  @Input() unrestricted = false;
+  private supportedLocales: string[];
+  private projectSubscription: Subscription;
+
+  constructor(store: Store) {
+    this.projectSubscription = store.select(ProjectsState.currentProject).subscribe(project => {
+      this.supportedLocales = project?.supportedLocales;
+      this.ngChanged$.next(this.text$.getValue());
+    });
+  }
+
+  ngOnDestroy() {
+    this.projectSubscription.unsubscribe();
+  }
+
   @Input()
   locales: Locale[] = [];
 
@@ -39,6 +58,7 @@ export class SelectLocaleComponent implements OnChanges {
   @Output()
   selectedLocalesChange = new EventEmitter<Locale[]>();
 
+  @Input()
   selection: Locale | undefined;
 
   text$ = new BehaviorSubject<string>('');
@@ -77,6 +97,7 @@ export class SelectLocaleComponent implements OnChanges {
   }
 
   select(locale: Locale) {
+    if (!this.availableLocales().some(item => item.code === locale.code)) return;
     if (this.multi) {
       this.toggleLocale(locale);
       return;
@@ -127,6 +148,7 @@ export class SelectLocaleComponent implements OnChanges {
   }
 
   toggleLocale(locale: Locale) {
+    if (!this.availableLocales().some(item => item.code === locale.code)) return;
     if (this.isLocaleSelected(locale)) {
       this.selectedLocales = this.selectedLocales.filter(l => l.code !== locale.code);
     } else {
@@ -145,7 +167,9 @@ export class SelectLocaleComponent implements OnChanges {
   }
 
   availableLocales() {
-    return this.locales.filter(v => !this.exclude.map(x => x.code).includes(v.code));
+    return (this.unrestricted ? this.locales || [] : allowedLocales(this.locales, this.supportedLocales)).filter(
+      v => !this.exclude.map(x => x.code).includes(v.code),
+    );
   }
 
   localeToSearchString(locale: Locale): string {

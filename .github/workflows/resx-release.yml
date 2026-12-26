@@ -77,7 +77,11 @@ jobs:
       - name: Require independently installed PRE controls
         env:
           ENROLLED: ${{ vars.RESX_PRE_ENROLLED }}
-        run: test "$ENROLLED" = true
+          REUSE_ENROLLED: ${{ vars.RESX_ARTIFACT_REUSE_ENROLLED }}
+          ACTION: ${{ inputs.action || 'deploy' }}
+        run: |
+          test "$ENROLLED" = true
+          if [ "$ACTION" != rollback ]; then test "$REUSE_ENROLLED" = true; fi
   image:
     needs: enrollment
     if: github.ref == 'refs/heads/staging' && inputs.action != 'rollback' && vars.RESX_PRE_ENROLLED == 'true'
@@ -86,31 +90,49 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read
     outputs:
       release_id: ${{ steps.receipt.outputs.release_id }}
       receipt_json: ${{ steps.receipt.outputs.receipt_json }}
+      artifact_provenance_json: ${{ steps.proof.outputs.artifact_provenance_json }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Export immutable allowlisted build context
-        run: python3 -B bin/resx-export-context.py "$GITHUB_SHA" "$RUNNER_TEMP/resx-context.tar"
-      - name: Build immutable image
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Select successful validation for the exact staging content
+        id: validated
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
-          closure=$(python3 -c 'import json,os;from pathlib import Path;print(json.loads((Path(os.environ["RUNNER_TEMP"])/"resx-context.tar.receipt.json").read_text())["databaseClosure"]["sha256"])')
-          [[ "$closure" =~ ^[a-f0-9]{64}$ ]]
-          docker build --platform linux/amd64 --file deploy/resx/Dockerfile \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "com.ontoo.resx.db-closure-sha256=$closure" \
-            --label "org.opencontainers.image.source=https://github.com/nguijoel/ontoo-resx" \
-            --iidfile "$RUNNER_TEMP/resx-image.id" --tag "resx-ci:$GITHUB_SHA" - < "$RUNNER_TEMP/resx-context.tar"
-      - name: Qualify native modules without DB, network or secrets
+          node bin/resx-validation-reuse.cjs discover
+          node -e "const s=require(process.env.RUNNER_TEMP+'/resx-reuse-selection.json');if(!s.selection)throw Error('EXPLICIT_VALIDATION_REQUIRED')"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ steps.validated.outputs.artifact_id }}
+          run-id: ${{ steps.validated.outputs.origin_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/resx-validation
+          merge-multiple: true
+      - name: Verify the original validation receipt and immutable image archive
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+          VALIDATION_DIRECTORY: ${{ runner.temp }}/resx-validation
+        run: node bin/resx-validation-reuse.cjs verify
+      - name: Load the validated image without rebuilding or relabelling
+        env:
+          IMAGE_ID: ${{ steps.proof.outputs.image_id }}
+          VALIDATION_SOURCE: ${{ steps.proof.outputs.validation_source_sha }}
         run: |
-          image=$(cat "$RUNNER_TEMP/resx-image.id")
-          test "$(docker image inspect --format '{{.Config.User}}' "$image")" = '10001:10001'
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --user 10001:10001 --memory 256m --cpus .5 --pids-limit 64 --entrypoint node "$image" \
-            -e "const b=require('bcrypt');if(!b.compareSync('synthetic',b.hashSync('synthetic',4)))process.exit(1);require('mysql2');const fs=require('node:fs');for(const [p,v] of [['mysql2','3.14.0'],['typeorm','0.3.28']])if(JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json','utf8')).version!==v)process.exit(1);require('./bin/resx-runtime-profile.cjs');"
+          docker load --input "$RUNNER_TEMP/resx-validation/resx-image.tar"
+          test "$(docker image inspect --format '{{.Id}}' "$IMAGE_ID")" = "$IMAGE_ID"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE_ID")" = "$VALIDATION_SOURCE"
+          printf '%s' "$IMAGE_ID" > "$RUNNER_TEMP/resx-image.id"
       - name: Publish qualified image to GHCR
         env:
           REGISTRY_TOKEN: ${{ github.token }}
@@ -140,17 +162,20 @@ jobs:
           receipt={'repositoryId':'795522855','sourceSha':os.environ['GITHUB_SHA'],
               'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':int(os.environ['GITHUB_RUN_ATTEMPT']),
               'registryRepository':repository,'registryManifestDigest':matched[0].split('@')[1],'imageId':image}
-          data=json.dumps(receipt,sort_keys=True,separators=(',',':')).encode()
-          (root/'resx-release-receipt.json').write_bytes(data)
+          proof=json.loads((root/'resx-artifact-provenance.json').read_text())
+          data=json.dumps({'receipt':receipt,'artifactProvenance':proof},sort_keys=True,separators=(',',':')).encode()
+          (root/'resx-release-receipt.json').write_bytes(json.dumps(receipt,sort_keys=True,separators=(',',':')).encode())
           with open(os.environ['GITHUB_OUTPUT'],'a') as stream:
               stream.write('release_id='+hashlib.sha256(data).hexdigest()+'\n')
-              stream.write('receipt_json='+data.decode()+'\n')
+              stream.write('receipt_json='+json.dumps(receipt,separators=(',',':'))+'\n')
           PY
       - name: Upload separate bound receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: resx-receipt-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/resx-release-receipt.json
+          path: |
+            ${{ runner.temp }}/resx-release-receipt.json
+            ${{ runner.temp }}/resx-artifact-provenance.json
           retention-days: 7
           if-no-files-found: error
   deployment:
@@ -162,6 +187,7 @@ jobs:
     environment: hosting-pre
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -175,6 +201,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RESX_ACTION: ${{ inputs.action || 'deploy' }}
           RESX_RECEIPT_JSON: ${{ needs.image.outputs.receipt_json }}
+          RESX_ARTIFACT_PROVENANCE_JSON: ${{ needs.image.outputs.artifact_provenance_json }}
           RESX_RELEASE_ID: ${{ inputs.release_id }}
           RESX_DEPLOY_KEY: ${{ secrets.ONTOO_RESX_PRE_DEPLOY_SSH_KEY }}
         run: node bin/resx-release.cjs

@@ -6,6 +6,8 @@ import { combineLatest, Observable, Subscription } from 'rxjs';
 import { filter, tap } from 'rxjs/operators';
 import { Project } from '../../models/project';
 import { ClearMessages, DeleteProject, ProjectsState, ReloadCurrentProject, UpdateProject } from '../../stores/projects.state';
+import { allowedLocales } from '../../models/locale-settings';
+import { IMPORT_FORMATS } from '../../models/import';
 import { Locale } from '../../models/locale';
 import { GetKnownLocales, TranslationsState } from '../../stores/translations.state';
 
@@ -15,11 +17,14 @@ import { GetKnownLocales, TranslationsState } from '../../stores/translations.st
   styleUrls: ['./project-settings.component.css'],
 })
 export class ProjectSettingsComponent implements OnInit, OnDestroy {
+  importFormats = IMPORT_FORMATS;
   detailsForm = this.fb.group({
     name: ['', Validators.compose([Validators.required, Validators.pattern('.*[^ ].*')])],
     description: [''],
     fallbackLocale: ['en'],
     defaultExportFormat: ['jsonnested'],
+    defaultImportFormat: [''],
+    supportedLocales: [[] as string[]],
   });
 
   @Select(ProjectsState.currentProject)
@@ -55,14 +60,24 @@ export class ProjectSettingsComponent implements OnInit, OnDestroy {
           const p = project as Project;
           this.name.setValue(p.name);
           this.description.setValue(p.description);
-          this.fallbackLocale.setValue(p.fallbackLocale || 'en');
+          this.fallbackLocale.setValue(p.fallbackLocale === null ? '' : p.fallbackLocale || 'en');
           this.defaultExportFormat.setValue(p.defaultExportFormat || 'jsonnested');
+          this.detailsForm.get('defaultImportFormat').setValue(p.defaultImportFormat || '');
+          this.detailsForm.get('supportedLocales').setValue(p.supportedLocales || []);
 
-          const code = (p.fallbackLocale || 'en').toLowerCase();
-          this.selectedFallbackLocale = knownLocales.find(l => l.code.toLowerCase() === code) || this.selectedFallbackLocale;
+          const code = (p.fallbackLocale === null ? '' : p.fallbackLocale || 'en').toLowerCase();
+          this.selectedFallbackLocale = knownLocales.find(l => l.code.toLowerCase() === code);
         }),
       )
       .subscribe();
+    this.sub.add(
+      this.detailsForm.get('supportedLocales').valueChanges.subscribe(codes => {
+        if (this.selectedFallbackLocale && !allowedLocales([this.selectedFallbackLocale], codes).length) {
+          this.selectedFallbackLocale = undefined;
+          this.fallbackLocale.setValue('');
+        }
+      }),
+    );
   }
 
   ngOnDestroy() {
@@ -86,9 +101,13 @@ export class ProjectSettingsComponent implements OnInit, OnDestroy {
     return this.detailsForm.get('defaultExportFormat');
   }
 
+  fallbackLocales(locales: Locale[]) {
+    return allowedLocales(locales, this.detailsForm.get('supportedLocales').value);
+  }
+
   onFallbackLocaleSelect(locale: Locale | undefined) {
     this.selectedFallbackLocale = locale;
-    this.fallbackLocale.setValue(locale?.code || 'en');
+    this.fallbackLocale.setValue(locale?.code || '');
   }
 
   onSubmit(id: string) {
@@ -100,8 +119,10 @@ export class ProjectSettingsComponent implements OnInit, OnDestroy {
       new UpdateProject(id, {
         name: this.name.value as string,
         description: this.description.value as string,
-        fallbackLocale: this.fallbackLocale.value as string,
+        fallbackLocale: this.fallbackLocale.value || null,
         defaultExportFormat: this.defaultExportFormat.value as string,
+        defaultImportFormat: this.detailsForm.get('defaultImportFormat').value || null,
+        supportedLocales: this.detailsForm.get('supportedLocales').value,
       }),
     );
   }

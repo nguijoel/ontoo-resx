@@ -45,7 +45,8 @@
             <app-select-locale-modal
               [readonly]="!(true | can: 'EditProject' | async)"
               [currentLocale]="selectedFallbackLocale"
-              [locales]="(knownLocales$ | async) || []"
+              [unrestricted]="true"
+              [locales]="fallbackLocales((knownLocales$ | async) || [])"
               [noSelectionLabel]="'Select fallback locale...'"
               (select)="onFallbackLocaleSelect($event)"
             ></app-select-locale-modal>
@@ -75,6 +76,38 @@
             <option value="resx">Resource RESX</option>
             <option value="androidxml">Android Resources (XML)</option>
           </select>
+        </div>
+
+        <div class="form-group">
+          <label for="defaultImportFormatInput">Default import format</label>
+          <select
+            id="defaultImportFormatInput"
+            class="custom-select"
+            formControlName="defaultImportFormat"
+            [attr.disabled]="!(true | can: 'EditProject' | async) ? '' : null"
+          >
+            <option value="">Detect from file extension</option>
+            <option *ngFor="let format of importFormats" [value]="format.code">{{ format.displayName }}</option>
+          </select>
+          <small class="form-text text-muted">Preselected on import; you can change it for each file.</small>
+        </div>
+        <div class="form-group">
+          <label for="supportedLocalesInput">Supported locales</label>
+          <select
+            id="supportedLocalesInput"
+            class="custom-select"
+            multiple
+            size="8"
+            formControlName="supportedLocales"
+            [attr.disabled]="!(true | can: 'EditProject' | async) ? '' : null"
+          >
+            <option *ngFor="let locale of knownLocales$ | async" [value]="locale.code">
+              {{ locale.language }} {{ locale.region }} ({{ locale.code }})
+            </option>
+          </select>
+          <small class="form-text text-muted"
+            >No selection allows all locales. Selected locales filter all project locale pickers. Existing translations are retained.</small
+          >
         </div>
 
         <div class="d-flex justify-content-end" *ngIf="true | can: 'EditProject' | async">

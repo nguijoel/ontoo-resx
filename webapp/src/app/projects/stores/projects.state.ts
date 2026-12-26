@@ -35,7 +35,14 @@ export class UpdateProject {
   static readonly type = '[Projects] Update project';
   constructor(
     public id: string,
-    public data: { name?: string; description?: string; fallbackLocale?: string; defaultExportFormat?: string },
+    public data: {
+      name?: string;
+      description?: string;
+      fallbackLocale?: string;
+      defaultExportFormat?: string;
+      defaultImportFormat?: string;
+      supportedLocales?: string[];
+    },
   ) {}
 }
 
