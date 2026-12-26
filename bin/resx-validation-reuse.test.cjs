@@ -6,7 +6,7 @@ const receipt=()=>({schemaVersion:1,repository:'nguijoel/ontoo-resx',repositoryI
 const artifact=()=>({id:456,expired:false,name:'resx-validated-'+current.inputKey,size_in_bytes:100,digest:'sha256:'+'2'.repeat(64),workflow_run:{id:123,head_sha:'e'.repeat(40)}});
 const run=()=>({id:123,repository:{id:795522855},head_repository:{id:795522855},path:'.github/workflows/resx-ci.yml',status:'completed',conclusion:'success',run_attempt:1,event:'pull_request',head_sha:'e'.repeat(40)});
 const commit=()=>({sha:'e'.repeat(40),tree:{sha:current.treeSha}});
-const jobs=()=>({total_count:4,jobs:r.MANDATORY_JOBS.map(name=>({name,status:'completed',conclusion:'success',run_attempt:1}))});
+const jobs=()=>({total_count:4,jobs:r.MANDATORY_JOBS.map(name=>({name,status:'completed',conclusion:'success',run_attempt:1,head_sha:'e'.repeat(40)}))});
 test('actual Git identity ignores new commit history and untracked runtime settings, but detects changed policy bytes',()=>{
  const cp=require('node:child_process'),original=process.cwd(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'resx-identity-test-'));
  const git=(...args)=>cp.execFileSync('git',['-c','user.name=fixture','-c','user.email=fixture@example.invalid',...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
@@ -89,4 +89,9 @@ test('artifact read capability stays on the official bounded HTTPS route and nev
  await assert.rejects(()=>lib.artifactLocation({validationArtifactId:'456'},'synthetic-token',async()=>({status:401,headers:{get:()=>null}})));
  const cli=fs.readFileSync(path.join(__dirname,'resx-release.cjs'),'utf8');assert.ok(cli.indexOf('JSON.stringify(selected.packet)')<cli.indexOf('artifactDownloadUrl: await artifactLocation'));
  assert.match(cli,/JSON.stringify\(wirePacket\) \+ '\\n', 900000/);
+});
+test('native storage qualification exports only host/path shape and query key names',()=>{
+ const m=r.storageMetadata('https://productionresultssa7.blob.core.windows.net/actions-results/opaque/artifact.zip?se=2026-12-27T00%3A00%3A00Z&sig=synthetic-private-signature');
+ assert.equal(m.hostname,'productionresultssa7.blob.core.windows.net');assert.equal(m.pathPrefix,'/actions-results/');assert.equal(m.expiryFormat,'ISO8601');assert.deepEqual(m.queryKeys,['se','sig']);
+ const encoded=JSON.stringify(m);for(const privateText of ['synthetic-private-signature','opaque/artifact.zip','2026-12-27'])assert.ok(!encoded.includes(privateText));assert.equal(m.containsUrl,false);
 });

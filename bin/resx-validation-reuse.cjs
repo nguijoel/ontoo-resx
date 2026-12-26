@@ -27,6 +27,8 @@ function identity(sourceSha){
 }
 function validateReceipt(r,current){
  need(r&&r.schemaVersion===1&&r.repository===REPOSITORY&&r.repositoryId===REPOSITORY_ID);
+ need(Object.keys(r).sort().join(',')==='applicationResult,archiveSha256,databaseClosureSha256,imageId,imageResult,inputKey,nodeVersion,platform,repository,repositoryId,runAttempt,runId,runtimeConfigurationIncluded,schemaVersion,sourceSha,treeSha,workflowSha256');
+ need(SHA.test(r.treeSha)&&HEX.test(r.workflowSha256)&&HEX.test(r.inputKey));
  need(SHA.test(r.sourceSha)&&r.treeSha===current.treeSha&&r.workflowSha256===current.workflowSha256&&r.inputKey===current.inputKey);
  need(r.platform==='linux/amd64'&&r.nodeVersion==='22.23.5'&&r.runtimeConfigurationIncluded===false);
  need(ID.test(r.runId)&&Number.isSafeInteger(r.runAttempt)&&r.runAttempt>0&&r.runAttempt<=2147483647);
@@ -44,7 +46,7 @@ function qualifyArtifact(a,run,commit,current,jobs){
  if(run.event==='workflow_dispatch')need(['dev','staging'].includes(run.head_branch)||/^codex\/[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/.test(run.head_branch||''));
  need(SHA.test(run.head_sha)&&commit.sha===run.head_sha&&commit.tree?.sha===current.treeSha);
  need(jobs&&Array.isArray(jobs.jobs)&&Number.isSafeInteger(jobs.total_count)&&jobs.total_count===jobs.jobs.length&&jobs.total_count<=100);
- for(const name of MANDATORY_JOBS){const rows=jobs.jobs.filter(j=>j.name===name);need(rows.length===1&&rows[0].status==='completed'&&rows[0].conclusion==='success'&&rows[0].run_attempt===run.run_attempt);}
+ for(const name of MANDATORY_JOBS){const rows=jobs.jobs.filter(j=>j.name===name);need(rows.length===1&&rows[0].status==='completed'&&rows[0].conclusion==='success'&&rows[0].run_attempt===run.run_attempt&&rows[0].head_sha===run.head_sha);}
  return{artifactId:String(a.id),artifactDigest:a.digest,runId:String(run.id),runAttempt:run.run_attempt,sourceSha:run.head_sha,treeSha:current.treeSha};
 }
 function apiClient(token){
@@ -96,9 +98,18 @@ function requiredResult(r){
  else throw Error('EXPLICIT_VALIDATION_REQUIRED_NO_AUTOMATIC_TRIGGER');
  return true;
 }
+function storageMetadata(location){
+ const u=new URL(location);need(u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&(!u.port||u.port==='443'));
+ return{source:'official-GitHub-artifact-redirect',hostname:u.hostname,port:443,pathPrefix:u.pathname.startsWith('/actions-results/')?'/actions-results/':'unclassified',queryKeys:[...new Set(u.searchParams.keys())].sort().filter(k=>/^[A-Za-z0-9_-]{1,64}$/.test(k)),expiryFormat:u.searchParams.has('se')&&!Number.isNaN(Date.parse(u.searchParams.get('se')))?'ISO8601':'unclassified',containsUrl:false,containsQueryValues:false};
+}
 async function main(){
  const [mode]=process.argv.slice(2);need(process.argv.length===3);
  if(mode==='gate'){requiredResult({source:process.env.SOURCE_RESULT,application:process.env.APPLICATION_RESULT,image:process.env.IMAGE_RESULT,reused:process.env.REUSED_RESULT,documentation:process.env.DOCUMENTATION,reuse:process.env.REUSE,validationRequested:process.env.VALIDATION_REQUESTED});console.log('RESX CI complete: exact-content proof or explicit validation required.');return;}
+ if(mode==='storage-metadata'){
+  need(ID.test(process.env.VALIDATION_ARTIFACT_ID||'')&&typeof process.env.GH_TOKEN==='string'&&process.env.GH_TOKEN.length>0);
+  const response=await fetch('https://api.github.com/repos/'+REPOSITORY+'/actions/artifacts/'+process.env.VALIDATION_ARTIFACT_ID+'/zip',{headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json'},redirect:'manual',signal:AbortSignal.timeout(20000)});
+  try{need(response.status===302);const metadata=storageMetadata(response.headers.get('location'));fs.writeFileSync(path.join(process.env.RUNNER_TEMP,'resx-artifact-storage-metadata.json'),JSON.stringify(metadata),{flag:'wx',mode:0o600});console.log(JSON.stringify(metadata));}finally{if(response.body)await response.body.cancel();}return;
+ }
  const current=identity(process.env.SOURCE_SHA);
  if(mode==='discover'){
   const selection=await discover(current,apiClient(process.env.GH_TOKEN));
@@ -133,4 +144,4 @@ async function main(){
  throw Error('RESX_VALIDATION_REUSE_REJECTED');
 }
 if(require.main===module)main().catch(()=>{console.error('RESX_VALIDATION_REUSE_REJECTED');process.exitCode=1;});
-module.exports={identity,automaticValidation,validateReceipt,qualifyArtifact,discover,checkFiles,releaseProvenance,requiredResult,hash,MANDATORY_JOBS};
+module.exports={identity,automaticValidation,validateReceipt,qualifyArtifact,discover,checkFiles,releaseProvenance,requiredResult,storageMetadata,hash,MANDATORY_JOBS};

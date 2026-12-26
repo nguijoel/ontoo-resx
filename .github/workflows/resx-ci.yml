@@ -206,10 +206,22 @@ jobs:
           mv "$RUNNER_TEMP/resx-qualified-image.tar" "$VALIDATION_DIRECTORY/resx-image.tar"
           node bin/resx-validation-reuse.cjs record
       - name: Retain the validated image once for unchanged-content promotion
+        id: bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: resx-validated-${{ needs.source.outputs.input_key }}
           path: ${{ runner.temp }}/resx-validation/
+          retention-days: 3
+          if-no-files-found: error
+      - name: Record safe storage-host metadata for native admission qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VALIDATION_ARTIFACT_ID: ${{ steps.bundle.outputs.artifact-id }}
+        run: node bin/resx-validation-reuse.cjs storage-metadata
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resx-storage-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/resx-artifact-storage-metadata.json
           retention-days: 3
           if-no-files-found: error
   reused:
