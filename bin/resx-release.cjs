@@ -24,9 +24,10 @@ function demand(ok) {
 function canonical(value) {
   return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b, 'en'))));
 }
-function request(action, receipt, releaseId, provenance) {
+function request(action, receipt, releaseId, provenance, artifactProvenance) {
   demand(['deploy', 'rollback'].includes(action));
   if (action === 'rollback') {
+    demand(artifactProvenance === undefined);
     demand(HEX.test(releaseId || '') && provenance && Object.keys(provenance).sort().join(',') === 'runAttempt,runId,sourceSha');
     demand(
       /^[a-f0-9]{40}$/.test(provenance.sourceSha) &&
@@ -51,7 +52,36 @@ function request(action, receipt, releaseId, provenance) {
       /^sha256:[a-f0-9]{64}$/.test(receipt.imageId) &&
       /^sha256:[a-f0-9]{64}$/.test(receipt.registryManifestDigest),
   );
+  if (artifactProvenance !== undefined) {
+    const p = artifactProvenance;
+    demand(p && Object.keys(p).sort().join(',') === 'archiveSha256,schemaVersion,validationArtifactId,validationReceiptSha256,validationRunAttempt,validationRunId,validationSourceSha,validationTreeSha');
+    demand(p.schemaVersion === 1 && /^[a-f0-9]{40}$/.test(p.validationSourceSha) && /^[a-f0-9]{40}$/.test(p.validationTreeSha));
+    demand(/^[1-9][0-9]{0,19}$/.test(p.validationRunId) && /^[1-9][0-9]{0,19}$/.test(p.validationArtifactId));
+    demand(Number.isSafeInteger(p.validationRunAttempt) && p.validationRunAttempt > 0 && p.validationRunAttempt <= 2147483647);
+    demand(HEX.test(p.validationReceiptSha256) && HEX.test(p.archiveSha256));
+    // Proof participates in the release identity. Changing it cannot borrow an intent.
+    const canonicalProof = JSON.parse(canonical(p));
+    const bound = { artifactProvenance: canonicalProof, receipt: JSON.parse(canonical(receipt)) };
+    return { packet: { action, receipt, artifactProvenance: p }, releaseId: crypto.createHash('sha256').update(JSON.stringify(bound)).digest('hex') };
+  }
   return { packet: { action, receipt }, releaseId: crypto.createHash('sha256').update(canonical(receipt)).digest('hex') };
+}
+function validateArtifactLocation(location) {
+  demand(typeof location === 'string' && location.length <= 8192);
+  const url = new URL(location);
+  demand(url.protocol === 'https:' && !url.username && !url.password && !url.hash && (!url.port || url.port === '443'));
+  demand(/^productionresultssa[0-9]+\.blob\.core\.windows\.net$/.test(url.hostname));
+  demand(url.pathname.length > 1 && url.search.length > 1);
+  return location;
+}
+async function artifactLocation(proof, token, fetcher = fetch) {
+  demand(proof && /^[1-9][0-9]{0,19}$/.test(proof.validationArtifactId) && typeof token === 'string' && token.length > 0);
+  const response = await fetcher('https://api.github.com/repos/nguijoel/ontoo-resx/actions/artifacts/' + proof.validationArtifactId + '/zip', {
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' },
+    redirect: 'manual', signal: AbortSignal.timeout(20000),
+  });
+  try { demand(response.status === 302); return validateArtifactLocation(response.headers.get('location')); }
+  finally { if (response.body) await response.body.cancel(); }
 }
 function decode(raw, action, releaseId) {
   demand(Buffer.byteLength(raw) <= 16384 && !raw.includes('\\'));
@@ -192,7 +222,7 @@ async function main() {
     sourceSha: process.env.GITHUB_SHA,
     runId: process.env.GITHUB_RUN_ID,
     runAttempt: Number(process.env.GITHUB_RUN_ATTEMPT),
-  });
+  }, process.env.RESX_ARTIFACT_PROVENANCE_JSON ? JSON.parse(process.env.RESX_ARTIFACT_PROVENANCE_JSON) : undefined);
   if (receipt)
     demand(
       receipt.sourceSha === process.env.GITHUB_SHA &&
@@ -217,6 +247,14 @@ async function main() {
     sshInvoked = false,
     transport = null;
   try {
+    let wirePacket = selected.packet;
+    if (selected.packet.artifactProvenance) {
+      phase = 'artifact-download-location';
+      // Temporary read capability exists only in the authenticated wire request.
+      // The public evidence written above deliberately excludes it.
+      wirePacket = { ...selected.packet, artifactDownloadUrl: await artifactLocation(selected.packet.artifactProvenance, process.env.GH_TOKEN) };
+      demand(Buffer.byteLength(JSON.stringify(wirePacket)) <= 16384);
+    }
     fs.writeFileSync(key, secret, { flag: 'wx', mode: 0o600 });
     phase = 'host-key-pin';
     fs.writeFileSync(hosts, knownHostLine(), { flag: 'wx', mode: 0o600 });
@@ -233,7 +271,7 @@ async function main() {
             phase = 'ssh-exchange';
             sshInvoked = true;
             transport = { nativeExitCode: 0, timedOut: false, signal: null, category: 'none' };
-            return { raw: invoke('/usr/bin/ssh', args, JSON.stringify(selected.packet) + '\n', 900000), exitCode: 0, timedOut: false };
+            return { raw: invoke('/usr/bin/ssh', args, JSON.stringify(wirePacket) + '\n', 900000), exitCode: 0, timedOut: false };
           } catch (error) {
             transport = transportDiagnostic(error);
             return { raw: String(error.stdout || ''), exitCode: error.status, timedOut: !!error.signal || error.code === 'ETIMEDOUT' };
@@ -283,4 +321,4 @@ if (require.main === module)
     console.error('RESX_RELEASE_UNCONFIRMED_PRESERVE_STATE_NO_RETRY');
     process.exitCode = 1;
   });
-module.exports = { request, response, decode, canonical, sshArguments, exchange, knownHostLine, transportDiagnostic, HOST, PORT, USER, PIN };
+module.exports = { artifactLocation, validateArtifactLocation, request, response, decode, canonical, sshArguments, exchange, knownHostLine, transportDiagnostic, HOST, PORT, USER, PIN };

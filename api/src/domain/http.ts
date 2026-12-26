@@ -1,5 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEmail, IsEnum, IsHexColor, IsNotEmpty, IsOptional, IsString, Length, Validate } from 'class-validator';
+import {
+  IsArray,
+  ArrayMaxSize,
+  ArrayUnique,
+  Matches,
+  IsIn,
+  IsBoolean,
+  IsEmail,
+  IsEnum,
+  IsHexColor,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Length,
+  Validate,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 import { InviteStatus } from '../entity/invite.entity';
 import { ProjectRole } from '../entity/project-user.entity';
@@ -89,6 +104,11 @@ export class AccessDatesDTO {
 }
 
 export class ProjectDTO {
+  @ApiPropertyOptional()
+  defaultImportFormat?: string | null;
+  @ApiPropertyOptional({ type: [String] })
+  supportedLocales?: string[] | null;
+
   @ApiProperty()
   id: string;
   @ApiProperty()
@@ -522,6 +542,33 @@ export class CreateProjectRequest {
 }
 
 export class UpdateProjectRequest {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @Length(2, 32)
+  fallbackLocale?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsIn(['androidxml', 'csv', 'xliff12', 'jsonflat', 'jsonnested', 'yamlflat', 'yamlnested', 'properties', 'po', 'strings', 'php', 'resx'])
+  defaultExportFormat?: string;
+
+  @ApiPropertyOptional({
+    enum: ['androidxml', 'csv', 'xliff12', 'jsonflat', 'jsonnested', 'yamlflat', 'yamlnested', 'properties', 'po', 'strings', 'php', 'resx'],
+  })
+  @IsOptional()
+  @IsIn(['androidxml', 'csv', 'xliff12', 'jsonflat', 'jsonnested', 'yamlflat', 'yamlnested', 'properties', 'po', 'strings', 'php', 'resx'])
+  defaultImportFormat?: string | null;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(/^[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*$/, { each: true })
+  supportedLocales?: string[] | null;
+
   @ApiPropertyOptional({ minLength: 1, maxLength: 255 })
   @IsOptional()
   @Length(1, 255)

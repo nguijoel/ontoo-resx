@@ -8,6 +8,8 @@ import { Locale } from '../../../projects/models/locale';
   styleUrls: ['./select-locale-modal.component.css'],
 })
 export class SelectLocaleModalComponent {
+  @Input() unrestricted = false;
+
   @Input()
   btnClass = 'btn-light';
 
