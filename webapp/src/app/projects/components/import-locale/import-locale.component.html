@@ -65,6 +65,7 @@
       <app-select-locale
         class="mb-5"
         [locales]="knownLocales"
+        [selection]="selectedLocale"
         [limit]="5"
         [loading]="loading"
         (selectLocale)="onSelectLocale($event)"

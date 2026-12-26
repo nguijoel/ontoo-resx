@@ -25,6 +25,12 @@ Status: Remediation pending; this increment does not certify the inherited index
 Other inherited paths require repository-wide classification before new changes
 are staged there. This list grants no new canonical policy exceptions.
 
+## Project import settings increment (26 December 2026)
+
+- G01: `api/src/migrations/1798243200000-add-project-import-settings.ts` and maintained project settings/locale picker sources.
+- G05: `api/src/connection/project-import-settings.spec.ts`, `webapp/src/app/projects/models/locale-settings.spec.ts`.
+- G06: `docs/resx-project-import-settings.md`.
+
 ## Exclusions and evidence
 
 Central exclusions X01-X11 apply. Never stage live .env files, database archives,

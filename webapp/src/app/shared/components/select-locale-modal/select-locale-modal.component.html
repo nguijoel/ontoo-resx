@@ -6,7 +6,15 @@
     </button>
   </div>
   <div class="modal-body">
-    <app-select-locale class="mb-5" [locales]="locales" [exclude]="exclude" [limit]="5" (selectLocale)="selectedLocale = $event"> </app-select-locale>
+    <app-select-locale
+      [unrestricted]="unrestricted"
+      class="mb-5"
+      [locales]="locales"
+      [exclude]="exclude"
+      [limit]="5"
+      (selectLocale)="selectedLocale = $event"
+    >
+    </app-select-locale>
   </div>
   <div class="modal-footer">
     <button type="button" class="btn btn-link no-underline" (click)="modal.close()" ngbAutofocus>Cancel</button>

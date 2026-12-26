@@ -10,4 +10,6 @@ export interface Project {
   plan?: Plan;
   fallbackLocale?: string;
   defaultExportFormat?: string;
+  defaultImportFormat?: string;
+  supportedLocales?: string[] | null;
 }

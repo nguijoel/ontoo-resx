@@ -3,6 +3,7 @@ import { throwError } from 'rxjs';
 import { catchError, finalize } from 'rxjs/operators';
 import { errorToMessage } from '../../../shared/util/api-error';
 import { ExportFormat, EXPORT_FORMATS } from '../../models/export';
+import { allowedLocales } from '../../models/locale-settings';
 import { Locale } from '../../models/locale';
 import { Project } from '../../models/project';
 import { ExportService } from '../../services/export.service';
@@ -33,9 +34,14 @@ export class ExportLocaleComponent implements OnChanges {
 
   constructor(
     private exportService: ExportService,
-    private pushService: PushService) {}
+    private pushService: PushService,
+  ) {}
 
   ngOnChanges() {
+    this.locales = allowedLocales(this.locales, this.project?.supportedLocales);
+    this.selectedLocales = allowedLocales(this.selectedLocales, this.project?.supportedLocales);
+    if (this.selectedFallbackLocale && !allowedLocales([this.selectedFallbackLocale], this.project?.supportedLocales).length)
+      this.selectedFallbackLocale = undefined;
     if (!this.selectedFormat) {
       const defaultFormatCode = this.project?.defaultExportFormat || 'jsonnested';
       this.selectedFormat = this.availableFormats.find(f => f.code === defaultFormatCode) || this.availableFormats.find(f => f.code === 'jsonnested');
@@ -43,11 +49,10 @@ export class ExportLocaleComponent implements OnChanges {
 
     if (!this.selectedFallbackLocale && this.locales?.length) {
       const projectFallback = this.project?.fallbackLocale;
-      const fallback = projectFallback
-        ? this.locales.find(l => l.code?.toLowerCase() === projectFallback.toLowerCase())
-        : undefined;
+      const fallback = projectFallback ? this.locales.find(l => l.code?.toLowerCase() === projectFallback.toLowerCase()) : undefined;
 
-      this.selectedFallbackLocale = fallback || this.locales.find(l => l.code?.toLowerCase() === 'en' || l.code?.toLowerCase().startsWith('en')) || undefined;
+      this.selectedFallbackLocale =
+        fallback || this.locales.find(l => l.code?.toLowerCase() === 'en' || l.code?.toLowerCase().startsWith('en')) || undefined;
     }
   }
 
@@ -125,7 +130,7 @@ export class ExportLocaleComponent implements OnChanges {
     this.errorMessage = undefined;
     this.loading = true;
 
-    const localesToExport = this.isAllSelected() ? (this.locales || []) : (this.selectedLocales || []);
+    const localesToExport = this.isAllSelected() ? this.locales || [] : this.selectedLocales || [];
 
     try {
       for (const locale of localesToExport) {
@@ -145,18 +150,15 @@ export class ExportLocaleComponent implements OnChanges {
     }
   }
 
-
-  
   /**
    * ONTOO Extensions
-  */
+   */
 
   validPushInputs() {
     return !!this.selectedFormat && !!this.selectedLocales?.length;
   }
 
   async push() {
-
     if (!this.validPushInputs()) {
       return;
     }
