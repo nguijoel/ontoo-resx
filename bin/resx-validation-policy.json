@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "automaticValidationTriggers": [],
+  "description": "Owner-selected empty trigger list. Explicit exact-SHA validation remains available. Existing content-bound evidence may be reused; absent evidence never grants promotion."
+}

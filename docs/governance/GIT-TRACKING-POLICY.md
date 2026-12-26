@@ -31,6 +31,13 @@ are staged there. This list grants no new canonical policy exceptions.
 - G05: `api/src/connection/project-import-settings.spec.ts`, `webapp/src/app/projects/models/locale-settings.spec.ts`.
 - G06: `docs/resx-project-import-settings.md`.
 
+## Deliberate validation and reuse (26 December 2026)
+
+- G04: `bin/resx-validation-policy.json` (empty automatic build/revalidation trigger list).
+- G09: `bin/resx-validation-reuse.cjs` (exact-content evidence and immutable artifact verification).
+- G05: `bin/resx-validation-reuse.test.cjs` (positive/negative reuse and required-gate contracts).
+- G06: `docs/resx-validation-reuse.md` (operation, rollback and native enrollment boundary).
+
 ## Exclusions and evidence
 
 Central exclusions X01-X11 apply. Never stage live .env files, database archives,

@@ -7,12 +7,17 @@ on:
     branches: [dev, staging]
   workflow_dispatch:
     inputs:
+      validate:
+        description: Explicitly validate this exact revision when no reusable evidence exists
+        type: boolean
+        default: false
       expected_sha:
         description: Exact integration tip selected by protected merge handoff
         type: string
         required: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: resx-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -23,6 +28,11 @@ jobs:
     timeout-minutes: 10
     outputs:
       documentation: ${{ steps.scope.outputs.documentation }}
+      reuse: ${{ steps.reuse.outputs.reuse }}
+      validation_requested: ${{ steps.reuse.outputs.validation_requested }}
+      artifact_id: ${{ steps.reuse.outputs.artifact_id }}
+      origin_run_id: ${{ steps.reuse.outputs.origin_run_id }}
+      input_key: ${{ steps.reuse.outputs.input_key }}
     steps:
       - name: Reject moved integration handoff
         env:
@@ -39,7 +49,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.5'
-      - run: node --test bin/resx-cicd.test.cjs bin/resx-reconcile.test.cjs bin/resx-risk.test.cjs bin/resx-release.test.cjs
+      - run: node --test bin/resx-cicd.test.cjs bin/resx-reconcile.test.cjs bin/resx-risk.test.cjs bin/resx-release.test.cjs bin/resx-validation-reuse.test.cjs
       - run: python3 -B bin/resx-export-context.test.py
       - name: Validate full diff and promotion route
         id: scope
@@ -71,10 +81,20 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_OUTPUT,`documentation=${scope.documentationOnly}\n`);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,JSON.stringify({source:process.env.HEAD_SHA,base,...scope})+'\nNative protected branches and CODEOWNERS remain the approval authority.\n');
           NODE
+      - name: Find successful exact-content validation
+        if: steps.scope.outputs.documentation != 'true'
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          VALIDATION_REQUESTED: ${{ inputs.validate == true }}
+        run: node bin/resx-validation-reuse.cjs discover
   application:
     name: RESX application tests and build
     needs: source
-    if: needs.source.outputs.documentation != 'true'
+    if: needs.source.outputs.documentation != 'true' && needs.source.outputs.validation_requested == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -104,7 +124,7 @@ jobs:
   image:
     name: RESX Linux image qualification
     needs: [source, application]
-    if: needs.source.outputs.documentation != 'true' && needs.application.result == 'success'
+    if: needs.source.outputs.documentation != 'true' && needs.source.outputs.validation_requested == 'true' && needs.application.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -121,8 +141,11 @@ jobs:
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          closure=$(python3 -c 'import json,os;print(json.load(open(os.environ["RUNNER_TEMP"]+"/resx-qualified-context.tar.receipt.json"))["databaseClosure"]["sha256"])')
           docker build --platform linux/amd64 --file deploy/resx/Dockerfile \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            --label "com.ontoo.resx.db-closure-sha256=$closure" \
+            --label "org.opencontainers.image.source=https://github.com/nguijoel/ontoo-resx" \
             --iidfile "$RUNNER_TEMP/resx-qualified-image.id" - < "$RUNNER_TEMP/resx-qualified-context.tar"
       - name: Qualify native modules and inspect archive format
         run: |
@@ -170,27 +193,82 @@ jobs:
                       {key:d.get(key) for key in ('mediaType','digest','size')} for d in descriptors]}))
           PY
       # Qualification only, not a registry publish, DB startup or PRE admission.
+      - name: Record the complete immutable validation bundle
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_RESULT: ${{ needs.source.result }}
+          APPLICATION_RESULT: ${{ needs.application.result }}
+          VALIDATION_DIRECTORY: ${{ runner.temp }}/resx-validation
+          CONTEXT_RECEIPT: ${{ runner.temp }}/resx-qualified-context.tar.receipt.json
+          IMAGE_ID_FILE: ${{ runner.temp }}/resx-qualified-image.id
+        run: |
+          mkdir "$VALIDATION_DIRECTORY"
+          mv "$RUNNER_TEMP/resx-qualified-image.tar" "$VALIDATION_DIRECTORY/resx-image.tar"
+          node bin/resx-validation-reuse.cjs record
+      - name: Retain the validated image once for unchanged-content promotion
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resx-validated-${{ needs.source.outputs.input_key }}
+          path: ${{ runner.temp }}/resx-validation/
+          retention-days: 3
+          if-no-files-found: error
+  reused:
+    name: RESX exact-content validation reuse
+    needs: source
+    if: needs.source.outputs.reuse == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Refresh the original successful run and artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_ARTIFACT_ID: ${{ needs.source.outputs.artifact_id }}
+          EXPECTED_ORIGIN_RUN_ID: ${{ needs.source.outputs.origin_run_id }}
+        run: node bin/resx-validation-reuse.cjs discover
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.source.outputs.artifact_id }}
+          run-id: ${{ needs.source.outputs.origin_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/resx-validation
+          merge-multiple: true
+      - name: Verify original receipt, archive and unchanged candidate inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VALIDATION_DIRECTORY: ${{ runner.temp }}/resx-validation
+        run: node bin/resx-validation-reuse.cjs verify
   required:
     name: RESX CI
     if: always()
-    needs: [source, application, image]
+    needs: [source, application, image, reused]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
       - name: Require every applicable check
         env:
           SOURCE_RESULT: ${{ needs.source.result }}
           APPLICATION_RESULT: ${{ needs.application.result }}
           DOCUMENTATION: ${{ needs.source.outputs.documentation }}
           IMAGE_RESULT: ${{ needs.image.result }}
-        run: |
-          test "$SOURCE_RESULT" = success
-          if [ "$DOCUMENTATION" = true ]; then
-            test "$APPLICATION_RESULT" = skipped
-            test "$IMAGE_RESULT" = skipped
-          else
-            test "$APPLICATION_RESULT" = success
-            test "$IMAGE_RESULT" = success
-          fi
+          REUSED_RESULT: ${{ needs.reused.result }}
+          REUSE: ${{ needs.source.outputs.reuse }}
+          VALIDATION_REQUESTED: ${{ needs.source.outputs.validation_requested }}
+        run: node bin/resx-validation-reuse.cjs gate
 
 # No approval, registry, database, merge, OIDC or host credentials in PR validation.
