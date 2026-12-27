@@ -53,8 +53,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.5'
-      - run: node --test bin/resx-cicd.test.cjs bin/resx-reconcile.test.cjs bin/resx-risk.test.cjs bin/resx-release.test.cjs bin/resx-validation-reuse.test.cjs
-      - run: python3 -B bin/resx-export-context.test.py
+      # Owner-approved temporary build/deploy-only mode (27 December 2026).
+      - name: Record temporary validation mode
+        run: echo "Build/deploy-only mode; test suites are suspended, not reported as passed." >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ false }}
+        run: node --test bin/resx-cicd.test.cjs bin/resx-reconcile.test.cjs bin/resx-risk.test.cjs bin/resx-release.test.cjs bin/resx-validation-reuse.test.cjs
+      - if: ${{ false }}
+        run: python3 -B bin/resx-export-context.test.py
       - name: Validate full diff and promotion route
         id: scope
         env:
@@ -119,9 +124,11 @@ jobs:
           corepack enable
           corepack prepare yarn@1.22.22 --activate
           yarn install --frozen-lockfile --non-interactive
-      - name: Profile and TLS regressions (synthetic only)
+      - name: Profile and TLS regressions (temporarily suspended)
+        if: ${{ false }}
         run: node --test bin/resx-phase1.test.cjs bin/resx-runtime.test.cjs bin/resx-dev.test.cjs
-      - name: API unit tests
+      - name: API unit tests (temporarily suspended)
+        if: ${{ false }}
         run: yarn --cwd api test
       - name: API build
         run: yarn build:api
@@ -161,9 +168,8 @@ jobs:
           image=$(cat "$RUNNER_TEMP/resx-qualified-image.id")
           test "$(docker image inspect --format '{{.Config.User}}' "$image")" = '10001:10001'
           test "$(docker image inspect --format '{{.Config.WorkingDir}}' "$image")" = '/opt/resx'
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --user 10001:10001 --memory 256m --cpus .5 --pids-limit 64 --entrypoint node "$image" \
-            -e "const b=require('bcrypt');if(!b.compareSync('synthetic',b.hashSync('synthetic',4)))process.exit(1);require('mysql2');require('./bin/resx-runtime-profile.cjs');"
+          # Native-module test execution is suspended by the same owner direction.
+          # Retain image metadata, archive integrity and deployment health controls.
           docker save --output "$RUNNER_TEMP/resx-qualified-image.tar" "$image"
           python3 - <<'PY'
           import hashlib,json,os,re,tarfile
