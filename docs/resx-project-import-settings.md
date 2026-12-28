@@ -39,3 +39,5 @@ The smallest migration-only entry remains a DBA-owned isolated Node process impo
 MariaDB DDL can implicitly commit. Failure can leave a subset of compatible columns added while the ledger is still pending; recovery must re-inspect the actual schema/ledger and use the retained operation/recovery process before any selected resumption. This guard does not authorize automatic retry or imply transactional rollback. Preserve additive columns for an old-app rollback. No automatic migration down is authorised; down drops all four fields and may remove previously existing settings, requiring a separate DBA decision.
 
 Validation for this bounded correction is static source/diff review only, per owner no-test direction. No database, migration, regression suite, app start, seed or deployment was executed.
+
+Before definition checks or DDL, case-folded name matching rejects noncanonical-case or ambiguous matches for any intended column. This prevents MySQL/MariaDB case-insensitive identifiers from being treated as missing by exact-name lookup. No columns are renamed automatically.

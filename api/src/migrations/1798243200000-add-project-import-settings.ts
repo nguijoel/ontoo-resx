@@ -12,6 +12,14 @@ export class addProjectImportSettings1798243200000 implements MigrationInterface
       new TableColumn({ name: 'fallback_locale', type: 'varchar', length: '32', isNullable: true }),
       new TableColumn({ name: 'default_export_format', type: 'varchar', length: '32', isNullable: true }),
     ];
+    // MariaDB/MySQL identifiers are case-insensitive. Never mistake an existing
+    // noncanonical column for a missing one and fail midway through adding fields.
+    for (const column of expected) {
+      const matches = table.columns.filter(existing => existing.name.toLowerCase() === column.name.toLowerCase());
+      if (matches.length > 1 || (matches.length === 1 && matches[0].name !== column.name)) {
+        throw new Error('Project import settings migration: noncanonical or ambiguous column ' + column.name);
+      }
+    }
     // Validate every existing definition before the first DDL operation. Do not
     // silently adopt incompatible out-of-band or partially applied changes.
     for (const column of expected) {
