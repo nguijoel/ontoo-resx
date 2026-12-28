@@ -89,3 +89,21 @@ button:focus-visible {
     padding: 0.65rem;
   }
 }
+
+.locale-option {
+  border-bottom: 1px solid #dee2e6;
+}
+.locale-option:last-child {
+  border-bottom: 0;
+}
+.locale-option .badge,
+.locale-chip .badge {
+  flex-shrink: 0;
+}
+.locale-option.active {
+  background: #007bff;
+  color: #fff;
+}
+.locale-option.active .text-muted {
+  color: rgba(255, 255, 255, 0.8) !important;
+}

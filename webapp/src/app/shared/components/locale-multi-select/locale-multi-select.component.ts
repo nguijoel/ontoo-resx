@@ -48,6 +48,10 @@ export class LocaleMultiSelectComponent implements ControlValueAccessor, Validat
   private normalize(value: string) {
     return value.toLowerCase().replace(/_/g, '-');
   }
+  localeForCode(code: string): Locale | undefined {
+    return (this.locales || []).find(locale => locale.code === code);
+  }
+
   label(code: string) {
     const locale = (this.locales || []).find(item => item.code === code);
     return locale ? `${locale.language}${locale.region ? ' (' + locale.region + ')' : ''}` : code;
