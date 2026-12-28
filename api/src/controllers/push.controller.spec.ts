@@ -12,6 +12,9 @@ import { ProjectLocale } from '../entity/project-locale.entity';
 import { CustomExceptionFilter } from '../filters/exception.filter';
 import { PUSH_UNAVAILABLE_MESSAGE } from '../errors/push-unavailable';
 
+// Synthetic config only: this focused HTTP regression must never read api/.env.
+jest.mock('../config', () => ({ config: { db: { default: { type: 'mysql' } }, import: { maxNestedLevels: 100 } } }));
+
 const projectId = '11111111-1111-4111-8111-111111111111';
 const keys = ['TR_AWS_S3_REGION', 'TR_AWS_ACCESS_KEY_ID', 'TR_AWS_SECRET_ACCESS_KEY',
   'TR_AWS_S3_BUCKET', 'TR_AWS_CLOUDFRONT_DISTRIBUTION_ID', 'TR_AWS_S3_KEY_TEMPLATE'];
@@ -143,4 +146,29 @@ test('cache invalidation failure distinguishes uploaded files and sanitizes SDK 
   expect(JSON.stringify(response.body)).not.toMatch(/synthetic-secret|private-cloudfront-details/);
   expect(send).toHaveBeenCalledTimes(1);
   expect(cloudFront).toHaveBeenCalledTimes(1);
+});
+
+
+test('fallback lookup uses only project identity even when project settings contain locale arrays', async () => {
+  configureSyntheticStorage();
+  auth.authorizeProjectAction.mockResolvedValue({ project: {
+    id: projectId, name: 'Synthetic project', supportedLocales: ['en', 'fr', 'ha'], defaultImportFormat: 'jsonnested',
+  } });
+  // Generate the real MySQL query offline: mocks alone previously concealed
+  // the JSON-array relation predicate. No initialize() or DB connection.
+  const { DataSource } = require('typeorm');
+  const metadata = new DataSource({ type: 'mysql', connectorPackage: 'mysql2', driver: require('mysql2'),
+    database: 'synthetic_no_connection', entities: [__dirname + '/../entity/*.entity.ts'], synchronize: false });
+  await metadata.buildMetadatas();
+  localeRepo.findOne.mockImplementation(async options => {
+    const [, parameters] = metadata.getRepository(ProjectLocale).createQueryBuilder('locale').setFindOptions(options).getQueryAndParameters();
+    expect(parameters).toEqual([projectId, 'en']);
+    expect(parameters.some(Array.isArray)).toBe(false);
+    expect(options.where.project).toEqual({ id: projectId });
+    expect(options.where.locale).toEqual({ code: 'en' });
+    return null;
+  });
+  await request(app.getHttpServer()).post(url()).send({}).expect(200);
+  expect(localeRepo.findOne).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(1);
 });

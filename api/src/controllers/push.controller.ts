@@ -291,7 +291,9 @@ export class PushController {
     if (query.fallbackLocale) {
       const fallbackProjectLocale = await this.projectLocaleRepo.findOne({
         where: {
-          project: membership.project,
+          // Only the identity belongs in this relation predicate. Passing the
+          // loaded project also binds supportedLocales (a JSON array) as SQL.
+          project: { id: projectId },
           locale: {
             code: query.fallbackLocale,
           },

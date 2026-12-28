@@ -167,7 +167,9 @@ export class ExportLocaleComponent implements OnChanges {
     this.loading = true;
 
     try {
-      const localeCodes = this.isAllSelected() ? undefined : (this.selectedLocales || []).map(l => l.code);
+      // "All" means all selected/visible locales, not every locale stored in
+      // the project (which may include locales hidden by the UI filter).
+      const localeCodes = (this.selectedLocales || []).map(l => l.code);
 
       await this.pushService
         .push(this.project.id, this.selectedFormat.code, this.untranslated, this.selectedFallbackLocale?.code, undefined, localeCodes)
