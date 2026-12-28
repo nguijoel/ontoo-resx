@@ -1,0 +1,95 @@
+<fieldset [disabled]="locked" class="locale-picker">
+  <legend class="sr-only">Supported locales</legend>
+  <div class="custom-control custom-radio mb-3">
+    <input type="radio" class="custom-control-input" [id]="id + '-all'" [name]="id" [checked]="mode === 'all'" (change)="selectMode('all')" />
+    <label class="custom-control-label" [for]="id + '-all'">All locales</label>
+  </div>
+  <div class="custom-control custom-radio mb-3">
+    <input
+      type="radio"
+      class="custom-control-input"
+      [id]="id + '-specific'"
+      [name]="id"
+      [checked]="mode === 'specific'"
+      (change)="selectMode('specific')"
+    />
+    <label class="custom-control-label" [for]="id + '-specific'">Specific locales</label>
+  </div>
+  <div *ngIf="mode === 'specific'" class="selection-panel">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <span class="text-muted text-sm" aria-live="polite">{{ codes.length }} locales selected</span>
+      <button type="button" class="btn btn-link btn-sm text-secondary p-0" (click)="clear()" [disabled]="locked || !codes.length">
+        Clear selection
+      </button>
+    </div>
+    <div class="chips" *ngIf="codes.length">
+      <span class="locale-chip" *ngFor="let code of visibleCodes">
+        <span>{{ label(code) }}<app-country-flag class="ml-1 text-sm" [locale]="localeForCode(code)"></app-country-flag></span>
+        <span class="badge badge-secondary">{{ code }}</span>
+        <button type="button" [attr.aria-label]="'Remove ' + label(code) + ' (' + code + ')'" (click)="remove(code)" [disabled]="locked">
+          &times;
+        </button>
+      </span>
+      <button *ngIf="codes.length > 6" type="button" class="btn btn-link btn-sm p-0" (click)="expanded = !expanded" [attr.aria-expanded]="expanded">
+        {{ expanded ? 'Show fewer' : 'Show ' + (codes.length - 6) + ' more' }}
+      </button>
+    </div>
+    <div ngbDropdown #choices="ngbDropdown" [autoClose]="'outside'" class="locale-dropdown">
+      <div class="d-flex align-items-center search-row">
+        <i class="material-icons text-muted mr-2" aria-hidden="true">search</i>
+        <input
+          #search
+          ngbDropdownAnchor
+          type="text"
+          class="form-control"
+          autocomplete="off"
+          role="combobox"
+          aria-label="Search language, region or locale code"
+          placeholder="Search language, region or locale code..."
+          [value]="query"
+          (input)="searchChanged($any($event.target).value)"
+          (focus)="choices.open()"
+          (keydown)="keydown($event)"
+          [attr.aria-expanded]="choices.isOpen()"
+          [attr.aria-controls]="id + '-results'"
+          [attr.aria-activedescendant]="active >= 0 && choices.isOpen() ? id + '-option-' + active : null"
+          aria-autocomplete="list"
+          [disabled]="locked"
+        />
+        <button
+          type="button"
+          ngbDropdownToggle
+          class="btn btn-link text-dark ml-2 dropdown-trigger"
+          aria-label="Toggle locale suggestions"
+          [disabled]="locked"
+        >
+          <i class="material-icons" aria-hidden="true">{{ choices.isOpen() ? 'expand_less' : 'expand_more' }}</i>
+        </button>
+      </div>
+      <div ngbDropdownMenu class="results-panel" [id]="id + '-results'" role="listbox" aria-label="Available locales">
+        <div class="text-muted text-sm px-3 py-2" aria-live="polite">{{ results.length }} matching locales</div>
+        <div class="results-scroll">
+          <button
+            *ngFor="let locale of results; let index = index"
+            type="button"
+            class="locale-option"
+            [id]="id + '-option-' + index"
+            role="option"
+            aria-selected="false"
+            [class.active]="active === index"
+            (click)="add(locale)"
+            [disabled]="locked"
+          >
+            <span>
+              {{ locale.language }} <span *ngIf="locale.region" class="text-muted text-sm">{{ locale.region }}</span>
+              <app-country-flag class="ml-1 text-sm" [locale]="locale"></app-country-flag>
+            </span>
+            <span class="ml-3 badge badge-secondary">{{ locale.code }}</span>
+          </button>
+          <p *ngIf="!results.length" class="text-muted px-3 py-2 mb-0">No matching locales</p>
+        </div>
+      </div>
+    </div>
+    <p *ngIf="!codes.length" class="text-danger text-sm mt-2 mb-0" role="status">Select at least one locale, or choose All locales.</p>
+  </div>
+</fieldset>

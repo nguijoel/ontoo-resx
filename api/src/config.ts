@@ -47,7 +47,9 @@ export const config = {
   maxProjectsPerUser: parseInt(env.TR_MAX_PROJECTS_PER_USER, 10) || 100,
   defaultProjectPlan: env.TR_DEFAULT_PROJECT_PLAN || 'open-source',
   autoMigrate: getBoolOrDefault(env.TR_DB_AUTOMIGRATE, true),
-  seedData: getBoolOrDefault(env.TR_SEED_DATA, true),
+  // Seeding creates application users: require an explicit opt-in in every
+  // environment. The existing seed CLI scripts set TR_SEED_DATA=true themselves.
+  seedData: getBoolOrDefault(env.TR_SEED_DATA, false),
   import: {
     maxNestedLevels: parseInt(env.TR_IMPORT_MAX_NESTED_LEVELS, 10) || 100,
   },

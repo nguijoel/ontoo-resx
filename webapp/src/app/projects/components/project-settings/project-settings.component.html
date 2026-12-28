@@ -89,25 +89,14 @@
             <option value="">Detect from file extension</option>
             <option *ngFor="let format of importFormats" [value]="format.code">{{ format.displayName }}</option>
           </select>
-          <small class="form-text text-muted">Preselected on import; you can change it for each file.</small>
         </div>
         <div class="form-group">
-          <label for="supportedLocalesInput">Supported locales</label>
-          <select
-            id="supportedLocalesInput"
-            class="custom-select"
-            multiple
-            size="8"
+          <label>Supported locales</label>
+          <app-locale-multi-select
             formControlName="supportedLocales"
-            [attr.disabled]="!(true | can: 'EditProject' | async) ? '' : null"
-          >
-            <option *ngFor="let locale of knownLocales$ | async" [value]="locale.code">
-              {{ locale.language }} {{ locale.region }} ({{ locale.code }})
-            </option>
-          </select>
-          <small class="form-text text-muted"
-            >No selection allows all locales. Selected locales filter all project locale pickers. Existing translations are retained.</small
-          >
+            [locales]="(knownLocales$ | async) || []"
+            [readonly]="!(true | can: 'EditProject' | async)"
+          ></app-locale-multi-select>
         </div>
 
         <div class="d-flex justify-content-end" *ngIf="true | can: 'EditProject' | async">
