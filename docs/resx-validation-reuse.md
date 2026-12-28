@@ -33,3 +33,12 @@ Until that native composition is enrolled, the new release path must stop before
 The old ordinary content path repeated application/image validation four times, then rebuilt the PRE image: nine heavy jobs and five Docker builds. With one explicit original validation and identical subsequent content, the target is one application job plus one image qualification job, followed by small proof checks and a load/publish/deploy job with zero rebuild. These are configured counts, not measured savings; short-lived image artifact storage/download costs must also be measured. No paid hosted comparison runs are selected merely to demonstrate the refactor.
 
 Restore the prior version-controlled CI/release workflows and client to recover the previous build-on-each-transition model. Preserve old artifacts/intents and native consumer compatibility during rollback; do not reinterpret unknown deployments or erase leases. No automatic database down migration or infrastructure/protection change is part of recovery.
+
+
+## Temporary build/deploy-only operation — 27 December 2026
+
+The owner explicitly directed suspension of all test runs until deployment is optimised. The two RESX validation/feedback workflows now skip their test-suite steps, and image packaging omits the synthetic native-module test. Existing job names are retained for check-contract compatibility; a successful application job in this mode establishes its build, not a passing test suite. Job summaries disclose the suspension.
+
+Source route/diff controls, exact-source and artifact/digest verification, required check and human review bindings, configuration/database prerequisites, backups, release journalling and basic deployment health remain. The automatic validation trigger list stays empty. One explicit exact-source build produces the immutable image; unchanged DEV/STAGING promotion reuses it. No test outcome is fabricated and no branch protection, permission, credential or timeout is changed.
+
+Restore the test steps and native-module test from preceding commit `aafa5b806d86e90277aa0e34990728f328d30237` after the deployment optimisation is accepted. This is a reversible RESX-only exception, not a platform-wide test policy.

@@ -1,3 +1,4 @@
+import { LocaleMultiSelectComponent } from './components/locale-multi-select/locale-multi-select.component';
 import { CommonModule } from '@angular/common';
 import { NgModule } from '@angular/core';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -33,6 +34,7 @@ import { SelectLabelComponent } from './components/select-label/select-label.com
     TrLogoComponent,
     NotFoundComponent,
     SelectLocaleComponent,
+    LocaleMultiSelectComponent,
     SelectLabelComponent,
     AutoheightDirective,
     AutowidthDirective,
@@ -57,6 +59,7 @@ import { SelectLabelComponent } from './components/select-label/select-label.com
     TrLogoComponent,
     NotFoundComponent,
     SelectLocaleComponent,
+    LocaleMultiSelectComponent,
     AutowidthDirective,
     NewLocaleComponent,
     SelectLocaleModalComponent,
